@@ -244,9 +244,15 @@ func (b *Base) lldp(ctx context.Context, r Reader) {
 		}
 	}
 	byName := map[string]int{}
-	for _, p := range b.Snap.Ports {
-		for _, n := range []string{p.Name, p.Descr, p.Alias} {
-			if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
+	// All names first, then descriptions, then aliases: an alias "7" on some
+	// port must not hide the port that is called 7.
+	for _, field := range []func(*Port) string{
+		func(p *Port) string { return p.Name },
+		func(p *Port) string { return p.Descr },
+		func(p *Port) string { return p.Alias },
+	} {
+		for _, p := range b.Snap.Ports {
+			if n := strings.ToLower(strings.TrimSpace(field(p))); n != "" {
 				if _, dup := byName[n]; !dup {
 					byName[n] = p.IfIndex
 				}

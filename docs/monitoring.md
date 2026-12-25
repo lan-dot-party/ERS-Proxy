@@ -38,7 +38,7 @@ In the device form (admin), section **Monitoring**:
 | Field | Meaning |
 |---|---|
 | Source | `none` (default), `snmp`, `edm`, `swos` or `routeros` (see below). |
-| Driver | `auto` detects the driver from `sysObjectID` once per polling loop; or fix `generic`, `ers`, `cisco`, `tplink`, `voss`, `swos` or `routeros`. See [compatibility.md](compatibility.md). |
+| Driver | `auto` detects the driver from `sysObjectID` once per polling loop; or fix `generic`, `ers`, `cisco`, `tplink`, `voss`, `swos`, `routeros` or `exos`. See [compatibility.md](compatibility.md). |
 | Interval | 30–3600 seconds, default 60. |
 | SNMP port | Port 161 by default. |
 

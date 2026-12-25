@@ -12,6 +12,7 @@
         <option value="edm-direct"{{if eq $d.Kind "edm-direct"}} selected{{end}}>{{.T "kind.edm-direct"}}</option>
         <option value="swos"{{if eq $d.Kind "swos"}} selected{{end}}>{{.T "kind.swos"}}</option>
         <option value="routeros"{{if eq $d.Kind "routeros"}} selected{{end}}>{{.T "kind.routeros"}}</option>
+        <option value="exos"{{if eq $d.Kind "exos"}} selected{{end}}>{{.T "kind.exos"}}</option>
         <option value="link"{{if eq $d.Kind "link"}} selected{{end}}>{{.T "kind.link"}}</option>
       </select>
     </label>
@@ -42,10 +43,11 @@
           <option value="off"{{if eq $d.Isolation "off"}} selected{{end}}>{{.T "isolation.off"}}</option>
         </select>
       </label>
-      {{if and $d.HasCredentials $d.EDM}}<label class="check proxy-only"><input type="checkbox" name="auto_login" value="1"{{if $d.AutoLogin}} checked{{end}}> {{.T "devices.auto_login"}}</label>{{end}}
+      {{if and $d.HasCredentials $d.CanAutoLogin}}<label class="check proxy-only"><input type="checkbox" name="auto_login" value="1"{{if $d.AutoLogin}} checked{{end}}> {{.T "devices.auto_login"}}</label>{{end}}
       <p class="muted small span-all proxy-only">{{.T "devices.isolation_hint"}}</p>
       <p class="muted small span-all direct-only not-routeros">{{.T "devices.direct_hint"}}</p>
       <p class="muted small span-all routeros-only">{{.T "devices.direct_hint_routeros"}}</p>
+      <p class="muted small span-all exos-only">{{.T "devices.hint_exos"}}</p>
     </fieldset>
     <fieldset>
       <legend>{{.T "devices.monitoring"}}</legend>
@@ -217,7 +219,7 @@
   {{end}}
 </section>
 <section class="card">
-  <h3>{{if or $d.SwOS $d.RouterOS}}{{.T "devices.login_swos"}}{{else if $d.Proxied}}{{.T "devices.login"}}{{else}}{{.T "devices.login_direct"}}{{end}}</h3>
+  <h3>{{if or $d.SwOS $d.RouterOS $d.EXOS}}{{.T "devices.login_swos"}}{{else if $d.Proxied}}{{.T "devices.login"}}{{else}}{{.T "devices.login_direct"}}{{end}}</h3>
   <p class="small muted">{{if $d.HasCredentials}}{{.T "devices.login_stored"}}{{else if $d.SwOS}}{{.T "devices.login_none_swos"}}{{else}}{{.T "devices.login_none"}}{{end}}</p>
   <form method="post" action="/admin/devices/{{$d.ID}}/credentials" class="form-grid" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
@@ -231,7 +233,7 @@
     </div>
   </form>
   <p class="small muted">{{.T "devices.login_hint"}}</p>
-  {{if $d.SwOS}}<p class="small muted">{{.T "devices.login_hint_swos"}}</p>{{else if $d.RouterOS}}<p class="small muted">{{.T "devices.login_hint_routeros"}}</p>{{else if not $d.Proxied}}<p class="small muted">{{.T "devices.login_hint_direct"}}</p>{{end}}
+  {{if $d.SwOS}}<p class="small muted">{{.T "devices.login_hint_swos"}}</p>{{else if $d.RouterOS}}<p class="small muted">{{.T "devices.login_hint_routeros"}}</p>{{else if $d.EXOS}}<p class="small muted">{{.T "devices.login_hint_exos"}}</p>{{else if not $d.Proxied}}<p class="small muted">{{.T "devices.login_hint_direct"}}</p>{{end}}
 </section>
 </div>
 {{end}}

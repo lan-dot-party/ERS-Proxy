@@ -21,6 +21,7 @@
       form.classList.toggle("device-kind-link", kind.value === "link");
       form.classList.toggle("device-kind-edm-direct", kind.value === "edm-direct");
       form.classList.toggle("device-kind-routeros", kind.value === "routeros");
+      form.classList.toggle("device-kind-exos", kind.value === "exos");
     };
     kind.addEventListener("change", sync);
     sync();
@@ -43,7 +44,7 @@
   var bulkRows = document.getElementById("bulk-rows");
   var bulkTpl = document.getElementById("bulk-row");
   if (bulkRows && bulkTpl) {
-    var bulkKinds = ["ers-edm", "vsp-edm", "edm-direct", "swos", "routeros", "link"];
+    var bulkKinds = ["ers-edm", "vsp-edm", "edm-direct", "swos", "routeros", "exos", "link"];
     var rowList = function () { return bulkRows.querySelectorAll("tbody.bulk-row"); };
     var addRow = function () {
       var node = bulkTpl.content.firstElementChild.cloneNode(true);

@@ -1,5 +1,5 @@
 // Package edmproxy serves the web interface of proxied switches (EDM of ERS
-// and VSP switches, MikroTik SwOS) below /d/{token}/: it forwards requests to
+// and VSP switches, MikroTik SwOS and RouterOS, Extreme EXOS) below /d/{token}/: it forwards requests to
 // the switch, keeps the switch's cookies and logins on the server, patches
 // EDM for modern browsers and isolates the content in a browser sandbox. See
 // docs/security.md and docs/architecture.md.
@@ -74,6 +74,7 @@ type Diag struct {
 func New(ctx context.Context, a *app.App) *Proxy {
 	p := &Proxy{app: a, log: a.Log.With("component", "edmproxy"), reg: newRegistry(),
 		clients: map[int64]*clientEntry{}, diag: map[int64]*Diag{}, images: newImageCache()}
+	p.reg.ended = func(ps *proxySession) { p.closeChalet(ps, "") }
 	go func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -116,12 +117,19 @@ func (p *Proxy) Open(w http.ResponseWriter, r *http.Request, d *store.Device) {
 	}
 	now := time.Now()
 	ps := p.reg.reuse(sess.ID, d.ID, now)
+	auto := d.AutoLogin && d.HasCredentials() && d.CanAutoLogin()
+	if ps != nil && auto && d.EXOS() && ps.device.Isolation != store.IsolationOff && !chaletLoggedIn(ps) {
+		ps = nil // the user logged out of Chalet, or its session ended
+	}
 	if ps != nil {
 		ps.lastUsed.Store(now.UnixNano())
 		p.log.Debug("device opened (session reused)", "device", d.Name, "user", u.Username)
 	} else {
 		ps = p.reg.create(sess.ID, u, d)
-		if d.AutoLogin && d.HasCredentials() && d.EDM() {
+		if d.EXOS() {
+			ps.storage.setKey(chaletAddrKey, urlHostname(d.URL))
+		}
+		if auto {
 			p.tryAutoLogin(r.Context(), ps)
 		}
 		p.log.Debug("device opened", "device", d.Name, "user", u.Username)
@@ -133,7 +141,11 @@ func (p *Proxy) Open(w http.ResponseWriter, r *http.Request, d *store.Device) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, "/d/"+ps.token+"/", http.StatusSeeOther)
+	to := "/d/" + ps.token + "/"
+	if d.EXOS() && chaletLoggedIn(ps) {
+		to += "#/dashboard" // Chalet's start page would log out again
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // portKey is the page storage key of the port the shim should select.
@@ -155,7 +167,11 @@ func (p *Proxy) tryAutoLogin(ctx context.Context, ps *proxySession) {
 		if c, err = p.client(d); err == nil {
 			ctx, cancel := context.WithTimeout(ctx, p.app.Cfg.Proxy.RequestTimeout)
 			defer cancel()
-			err = p.autoLogin(ctx, ps, c, cred)
+			if d.EXOS() {
+				err = chaletLogin(ctx, ps, c, cred)
+			} else {
+				err = p.autoLogin(ctx, ps, c, cred)
+			}
 		}
 	}
 	if err != nil {
@@ -254,8 +270,8 @@ func (p *Proxy) client(d *store.Device) (*upstream.Client, error) {
 		MaxConns: p.app.Cfg.Proxy.MaxConnsPerDevice,
 		Timeout:  p.app.Cfg.Proxy.RequestTimeout,
 		// VSP switches (VOSS) drop answers on "Connection: close"; WebFig
-		// sends many small requests.
-		KeepAlive: d.VOSS() || d.RouterOS(),
+		// and Chalet send many small requests.
+		KeepAlive: d.VOSS() || d.WebApp(),
 		OnProfile: func(profile string) {
 			p.log.Info("TLS profile selected", "device", d.Name, "profile", profile)
 			if err := p.app.DB.SetDeviceTLSProfile(context.Background(), id, profile); err != nil {
@@ -340,7 +356,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodOptions:
 		// CORS preflight of the sandboxed document (Ext sets X-Requested-With).
 		if sandbox {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, HEAD")
+			methods := "GET, POST, HEAD"
+			if ps.device.EXOS() {
+				methods += ", DELETE" // Chalet's file manager
+			}
+			w.Header().Set("Access-Control-Allow-Methods", methods)
 			if h := r.Header.Get("Access-Control-Request-Headers"); h != "" {
 				w.Header().Set("Access-Control-Allow-Headers", h)
 			}
@@ -351,7 +371,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case sub == shimPath:
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = io.WriteString(w, shimJS(ps.jar.script(), ps.storage.script(), base, ps.device.Rebase(), ps.device.WebApp()))
+		_, _ = io.WriteString(w, shimJS(ps.jar.script(), ps.storage.script(), base, ps.device.Rebase(), ps.device.WebApp(), chaletHosts(ps.device)))
 		return
 	case sub == cookiePath && r.Method == http.MethodPost:
 		data, err := io.ReadAll(io.LimitReader(r.Body, 4096))
@@ -368,6 +388,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
+		}
+		if ps.device.EXOS() {
+			p.closeChalet(ps, ps.storage.get(chaletSessionKey))
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -393,6 +416,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && strings.HasPrefix(sub, "/jsp/") {
 		var err error
 		if r, err = markEDMRead(r); err != nil {
+			p.message(w, r, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+	}
+	if ps.device.EXOS() && r.Method == http.MethodPost && sub == chaletAppLogin {
+		if err := ps.chaletAppLogin(r); err != nil {
 			p.message(w, r, http.StatusRequestEntityTooLarge, "request body too large")
 			return
 		}
@@ -426,6 +455,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if ck := ps.jar.header(); ck != "" {
 				h.Set("Cookie", ck)
+			}
+			pageAuth := h.Get(pageAuthHeader)
+			h.Del(pageAuthHeader)
+			if ps.device.EXOS() && pageAuth != "" {
+				h.Set("Authorization", ps.chaletAuth(pageAuth))
 			}
 			if ps.device.WebApp() {
 				// WebFig serves its menu files (.jg) only gzip-compressed and
@@ -556,7 +590,7 @@ func (p *Proxy) modifyResponse(resp *http.Response, in *http.Request, ps *proxyS
 	// conversion without decoding, so no characters are changed.
 	body, res := patches.Apply(string(raw), base)
 	if ps.device.WebApp() {
-		// WebFig uses absolute paths in attributes and navigations.
+		// WebFig and Chalet use absolute paths in attributes and navigations.
 		var n int
 		body, n = patches.Rebase(body, base, isDoc && patches.IsHTML(ctype, sub))
 		if n > 0 {

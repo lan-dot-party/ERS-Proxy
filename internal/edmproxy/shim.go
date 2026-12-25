@@ -39,11 +39,22 @@ const storagePath = "/__ersproxy/storage"
 //   - Absolute request paths (rebase, SwOS and RouterOS): SwOS's page loads
 //     its data with XMLHttpRequest from absolute paths ("/link.b"), which
 //     would leave the proxy path. The shim maps such paths below /d/{token}/.
-//   - Web applications (webApp, RouterOS's WebFig): also fetch and URLs that
+//   - Web applications (webApp, RouterOS's WebFig and Chalet of EXOS): also fetch and URLs that
 //     page script sets on elements (href, src, action) are mapped, and Web
 //     Storage answers property access (localStorage["key"]) as well. Static
 //     attributes and navigations are rewritten by the "rebase" patch.
-func shimJS(cookies, storage, base string, rebase, webApp bool) string {
+//   - Absolute URLs (hosts, Chalet of EXOS): Chalet requests
+//     "<protocol>//<address>/xmlservice/…". URLs to the device (hosts) or to
+//     the portal's own address are mapped below /d/{token}/. Requests never
+//     carry browser credentials, and an Authorization header that Chalet sets
+//     itself is handed to the proxy under another name (see pageAuthHeader),
+//     so that it cannot be confused with one the browser adds. Links are
+//     mapped only when they are followed (see lateLink).
+func shimJS(cookies, storage, base string, rebase, webApp bool, hosts []string) string {
+	hs := []byte("[]")
+	if len(hosts) > 0 {
+		hs, _ = json.Marshal(hosts)
+	}
 	c, _ := json.Marshal(cookies)
 	bp, _ := json.Marshal(base)
 	rb, wa := "false", "false"
@@ -69,15 +80,39 @@ func shimJS(cookies, storage, base string, rebase, webApp bool) string {
     var realXHROpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function (method, url) {
       var args = Array.prototype.slice.call(arguments);
-      if (typeof url === "string" && url.charAt(0) === "/" && url.charAt(1) !== "/" && url.indexOf(base) !== 0) {
-        args[1] = base + url.slice(1);
-      }
+      args[1] = rebaseURL(url);
       return realXHROpen.apply(this, args);
     };
   }
   var webApp = ` + wa + `;
-  // "/x" -> base + "x" for strings; anything else is returned unchanged.
+  // Host names whose absolute URLs mean the device (Chalet), else empty.
+  var hosts = ` + string(hs) + `;
+  if (hosts.length) {
+    if (location.hostname) hosts.push(location.hostname);
+    if (window.XMLHttpRequest) {
+      // The sandbox makes every request cross-origin; the token in the path is
+      // the only key, so no browser credentials are needed (or allowed).
+      try {
+        Object.defineProperty(XMLHttpRequest.prototype, "withCredentials", {
+          configurable: true, get: function () { return false; }, set: function () {}
+        });
+      } catch (e) { /* requests with credentials will fail */ }
+      var realSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+      XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+        if (String(name).toLowerCase() === "authorization") name = "` + pageAuthHeader + `";
+        return realSetHeader.call(this, name, value);
+      };
+    }
+  }
+  // "/x" -> base + "x" for strings, also for absolute URLs to one of hosts;
+  // anything else is returned unchanged.
   var rebaseURL = function (url) {
+    if (hosts.length && typeof url === "string" && /^https?:\/\//i.test(url)) {
+      try {
+        var u = new URL(url);
+        if (hosts.indexOf(u.hostname) >= 0) url = u.pathname + u.search + u.hash;
+      } catch (e) { /* not a URL */ }
+    }
     if (typeof url === "string" && url.charAt(0) === "/" && url.charAt(1) !== "/" && url.indexOf(base) !== 0) {
       return base + url.slice(1);
     }
@@ -92,10 +127,30 @@ func shimJS(cookies, storage, base string, rebase, webApp bool) string {
         return realFetch.call(window, input, init);
       };
     }
+    // AngularJS (Chalet) parses its in-page paths ("/ports") with the href of
+    // an <a> element, so links stay as they are and are mapped when followed.
+    var lateLink = function (el) { return hosts.length > 0 && el instanceof HTMLAnchorElement; };
+    if (hosts.length) {
+      var mapLink = function (el) {
+        var href = el && el.getAttribute("href");
+        var to = rebaseURL(href);
+        if (href && to !== href) realSetAttribute.call(el, "href", to);
+      };
+      ["click", "auxclick", "contextmenu"].forEach(function (type) {
+        window.addEventListener(type, function (ev) {
+          mapLink(ev.target instanceof Element ? ev.target.closest("a[href]") : null);
+        }, true);
+      });
+      var realClick = HTMLElement.prototype.click;
+      HTMLElement.prototype.click = function () { // also links outside the document
+        if (lateLink(this)) mapLink(this);
+        return realClick.call(this);
+      };
+    }
     var urlAttrs = { href: 1, src: 1, action: 1 };
     var realSetAttribute = Element.prototype.setAttribute;
     Element.prototype.setAttribute = function (name, value) {
-      if (urlAttrs[String(name).toLowerCase()] === 1) value = rebaseURL(String(value));
+      if (urlAttrs[String(name).toLowerCase()] === 1 && !lateLink(this)) value = rebaseURL(String(value));
       return realSetAttribute.call(this, name, value);
     };
     [["HTMLAnchorElement", "href"], ["HTMLLinkElement", "href"], ["HTMLImageElement", "src"],
@@ -107,7 +162,7 @@ func shimJS(cookies, storage, base string, rebase, webApp bool) string {
         configurable: true,
         enumerable: desc.enumerable,
         get: desc.get,
-        set: function (v) { desc.set.call(this, rebaseURL(String(v))); }
+        set: function (v) { desc.set.call(this, lateLink(this) ? v : rebaseURL(String(v))); }
       });
     });
   }
@@ -189,7 +244,11 @@ func shimJS(cookies, storage, base string, rebase, webApp bool) string {
       if (!webApp || typeof Proxy !== "function") return st;
       // localStorage["key"] and localStorage["key"] = value, as Web Storage allows.
       return new Proxy(st, {
-        get: function (t, k) { return (typeof k !== "string" || k in t) ? t[k] : t.getItem(k); },
+        get: function (t, k) {
+          if (typeof k !== "string" || k in t) return t[k];
+          var v = t.getItem(k);
+          return v === null ? undefined : v; // getItem gives null, property access undefined
+        },
         set: function (t, k, v) { if (typeof k === "string" && !(k in t)) { t.setItem(k, v); } else { t[k] = v; } return true; },
         deleteProperty: function (t, k) { if (typeof k === "string" && !(k in t)) t.removeItem(k); return true; },
         has: function (t, k) { return (k in t) || (typeof k === "string" && t.getItem(k) !== null); }

@@ -30,6 +30,9 @@ const (
 	// encrypted JavaScript, so there is no auto-login), while the server reads
 	// the REST API with the stored login for the "routeros" data source.
 	KindRouterOS = "routeros"
+	// KindEXOS is an Extreme switch with EXOS (ExtremeXOS, Switch Engine):
+	// its web interface Chalet through the proxy, with automatic login.
+	KindEXOS = "exos"
 )
 
 // Isolation modes for proxied devices.
@@ -66,6 +69,7 @@ const (
 	DriverVOSS     = "voss"
 	DriverSwOS     = "swos"
 	DriverRouterOS = "routeros"
+	DriverEXOS     = "exos"
 )
 
 // SNMP versions.
@@ -155,9 +159,9 @@ func (d *Device) HasCredentials() bool { return len(d.Credentials) > 0 }
 func (d *Device) HasSNMPCredentials() bool { return len(d.SNMPCredentials) > 0 }
 
 // Proxied reports whether the device is served through the proxy (ers-edm,
-// vsp-edm, swos and routeros).
+// vsp-edm, swos, routeros and exos).
 func (d *Device) Proxied() bool {
-	return d.Kind == KindERS || d.Kind == KindVSP || d.Kind == KindSwOS || d.Kind == KindRouterOS
+	return d.Kind == KindERS || d.Kind == KindVSP || d.Kind == KindSwOS || d.Kind == KindRouterOS || d.Kind == KindEXOS
 }
 
 // VOSS reports whether the device runs VOSS (vsp-edm and edm-direct): its
@@ -189,13 +193,22 @@ func (d *Device) AlwaysTab() bool {
 }
 
 // WebApp reports whether the device's web interface is a script application
-// that uses absolute paths everywhere (RouterOS's WebFig): the proxy maps
+// that uses absolute paths or URLs (RouterOS's WebFig, Chalet of EXOS): the proxy maps
 // them below /d/{token}/ in documents, scripts, fetch and element URLs.
-func (d *Device) WebApp() bool { return d.Kind == KindRouterOS }
+func (d *Device) WebApp() bool { return d.Kind == KindRouterOS || d.Kind == KindEXOS }
 
 // Rebase reports whether the shim maps absolute XMLHttpRequest paths below
-// /d/{token}/ (swos and routeros).
-func (d *Device) Rebase() bool { return d.Kind == KindSwOS || d.Kind == KindRouterOS }
+// /d/{token}/ (swos, routeros and exos).
+func (d *Device) Rebase() bool { return d.Kind == KindSwOS || d.WebApp() }
+
+// EXOS reports whether the device is an Extreme switch with EXOS.
+func (d *Device) EXOS() bool { return d.Kind == KindEXOS }
+
+// CanAutoLogin reports whether the proxy can log in to the web interface with
+// the stored login when the device is opened (ers-edm, vsp-edm and exos).
+func (d *Device) CanAutoLogin() bool {
+	return d.Kind == KindERS || d.Kind == KindVSP || d.Kind == KindEXOS
+}
 
 // RouterOS reports whether the device is a MikroTik device with RouterOS.
 func (d *Device) RouterOS() bool { return d.Kind == KindRouterOS }
@@ -289,7 +302,7 @@ func (db *DB) CreateDevices(ctx context.Context, devs []*Device, prepare func(*D
 		if d.Credentials == nil && d.SNMPCredentials == nil {
 			continue
 		}
-		d.AutoLogin = d.AutoLogin || (d.Credentials != nil && (d.Kind == KindERS || d.Kind == KindVSP))
+		d.AutoLogin = d.AutoLogin || (d.Credentials != nil && d.CanAutoLogin())
 		if _, err := tx.ExecContext(ctx, `UPDATE devices SET credentials = ?, snmp_credentials = ?, auto_login = ? WHERE id = ?`,
 			d.Credentials, d.SNMPCredentials, boolInt(d.AutoLogin), d.ID); err != nil {
 			return err
@@ -323,8 +336,8 @@ func (db *DB) SetDeviceCredentials(ctx context.Context, id int64, enc []byte) er
 	// turns it off. edm-direct devices have no auto-login (the browser logs in
 	// at the switch itself).
 	_, err := db.sql.ExecContext(ctx, `UPDATE devices SET credentials = ?,
-		auto_login = CASE WHEN kind IN (?, ?) THEN ? ELSE 0 END, updated_at = ? WHERE id = ?`,
-		enc, KindERS, KindVSP, boolInt(enc != nil), unix(Now()), id)
+		auto_login = CASE WHEN kind IN (?, ?, ?) THEN ? ELSE 0 END, updated_at = ? WHERE id = ?`,
+		enc, KindERS, KindVSP, KindEXOS, boolInt(enc != nil), unix(Now()), id)
 	return err
 }
 

@@ -13,7 +13,7 @@ import (
 
 // SSH console login sources (store.Device.SSHLogin).
 const (
-	SSHLoginWeb = "web" // the device's stored web login (ERS, RouterOS)
+	SSHLoginWeb = "web" // the device's stored web login (ERS, RouterOS, EXOS)
 	SSHLoginOwn = "own" // an SSH login stored for the console (VOSS)
 	SSHLoginAsk = "ask" // typed in the console every time
 )
@@ -36,10 +36,10 @@ func SSHSupported(d *store.Device) bool { return d.Kind != store.KindSwOS }
 func SSHLegacyAllowed(d *store.Device) bool { return d.Kind == store.KindERS }
 
 // DefaultSSHLogin is the login source of a kind when none is set: ERS and
-// RouterOS accept their web login over SSH, VOSS has separate accounts.
+// RouterOS and EXOS accept their web login over SSH, VOSS has separate accounts.
 func DefaultSSHLogin(kind string) string {
 	switch kind {
-	case store.KindERS, store.KindRouterOS:
+	case store.KindERS, store.KindRouterOS, store.KindEXOS:
 		return SSHLoginWeb
 	case store.KindVSP, store.KindEDMDirect:
 		return SSHLoginOwn

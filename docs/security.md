@@ -103,6 +103,15 @@ Devices of kind `link` and `edm-direct` (VSP switches opened directly) are not p
 section does not apply to them. For `edm-direct` devices ERS-Proxy only reads from the EDM
 itself (EDM data source) with the pinned certificate and the stored login (T5, T6).
 
+Devices of kind `exos` (Extreme EXOS) show Chalet in the same sandbox. With auto-login the proxy
+opens the web session on the server. The page gets the session ID, which Chalet needs in its
+requests, but never the password: requests of the page to the file API with the stored user name
+and an empty password are completed on the server, only for this device and only below its token
+path. An `Authorization` header that Chalet sets travels under another name
+(`X-Ersproxy-Authorization`), so the browser's own header – perhaps meant for a reverse proxy –
+still never reaches a switch. If a user types a password into Chalet's login page, Chalet keeps
+it in its page storage, which the proxy holds in memory with the proxy session.
+
 ### Stored switch passwords (T5)
 
 - Storing a switch login or SNMP credentials (and creating users) needs the admin's own
@@ -203,7 +212,7 @@ on. Without it no console route exists (404). With it:
   connection with a warning and an audit entry; it can only be reset on the device's edit page.
 - **Logins.** Stored SSH logins are AES-GCM encrypted with associated data bound to device, host
   and SSH port (`devices.SSHAAD`); they are cleared when the address or the SSH port changes.
-  ERS and RouterOS use the stored web login by default, VOSS a login of its own. A login typed
+  ERS, RouterOS and EXOS use the stored web login by default, VOSS a login of its own. A login typed
   in the console is used for that connection only: it is not stored on the server; the page
   keeps it in memory (not in Web Storage) until it is closed, so that confirming a host key does
   not ask again. After three rejected logins the console stops.

@@ -31,6 +31,13 @@ type proxySession struct {
 	created  time.Time
 	jar      *jar
 	storage  pageStorage
+	// basicAuth is the "Authorization" value of the stored login after an
+	// automatic login to Chalet (EXOS); it never leaves the server.
+	basicAuth string
+	// chaletSession is the open SOAP session of Chalet (EXOS), "" if none; the
+	// proxy closes it at the switch when the page or the proxy session ends.
+	chaletMu      sync.Mutex
+	chaletSession string
 	// loggedOut is set once the page asked the switch to log out; such a
 	// session is not reused.
 	loggedOut atomic.Bool
@@ -48,6 +55,20 @@ func (s *proxySession) idle(now time.Time) time.Duration {
 type registry struct {
 	mu    sync.Mutex
 	byTok map[string]*proxySession
+	// ended is called (with mu held, so it must not block) for every session
+	// that is removed; may be nil.
+	ended func(*proxySession)
+}
+
+// drop removes a session; r.mu must be held.
+func (r *registry) drop(s *proxySession) {
+	if r.byTok[s.token] != s {
+		return
+	}
+	delete(r.byTok, s.token)
+	if r.ended != nil {
+		r.ended(s)
+	}
 }
 
 func newRegistry() *registry { return &registry{byTok: map[string]*proxySession{}} }
@@ -72,7 +93,7 @@ func (r *registry) create(loginID string, u *store.User, d *store.Device) *proxy
 	if len(mine) > maxPerSession {
 		sort.Slice(mine, func(i, j int) bool { return mine[i].lastUsed.Load() < mine[j].lastUsed.Load() })
 		for _, o := range mine[:len(mine)-maxPerSession] {
-			delete(r.byTok, o.token)
+			r.drop(o)
 		}
 	}
 	return s
@@ -111,7 +132,9 @@ func (r *registry) get(token string) *proxySession {
 func (r *registry) remove(token string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.byTok, token)
+	if s := r.byTok[token]; s != nil {
+		r.drop(s)
+	}
 }
 
 // expire removes sessions idle for longer than idle.
@@ -119,9 +142,9 @@ func (r *registry) expire(idle time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now()
-	for t, s := range r.byTok {
+	for _, s := range r.byTok {
 		if s.idle(now) > idle {
-			delete(r.byTok, t)
+			r.drop(s)
 		}
 	}
 }
@@ -130,9 +153,9 @@ func (r *registry) expire(idle time.Duration) {
 func (r *registry) removeDevice(id int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for t, s := range r.byTok {
+	for _, s := range r.byTok {
 		if s.device.ID == id {
-			delete(r.byTok, t)
+			r.drop(s)
 		}
 	}
 }
@@ -282,6 +305,17 @@ func (s *pageStorage) setKey(k, v string) {
 	m[k] = v
 	out, _ := json.Marshal(m)
 	s.data = string(out)
+}
+
+// get returns one key of the stored object ("" if not set).
+func (s *pageStorage) get(k string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := map[string]string{}
+	if s.data != "" {
+		_ = json.Unmarshal([]byte(s.data), &m)
+	}
+	return m[k]
 }
 
 // script returns the stored object as JSON for the shim.

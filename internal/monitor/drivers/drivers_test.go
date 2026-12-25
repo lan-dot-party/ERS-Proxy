@@ -567,6 +567,78 @@ func TestRouterOSAgainstSimulator(t *testing.T) {
 	}
 }
 
+func TestEXOSAgainstSimulator(t *testing.T) {
+	s, d := collect(t, "exos")
+	if d.Name() != "exos" || s.Driver != "exos" {
+		t.Fatalf("detected %s", d.Name())
+	}
+	if len(s.Units) != 1 || s.Units[0] != (monitor.Unit{Number: 1, Model: "X440G2-12p-10G4", Serial: "SYNTH-0004", Firmware: "33.4.1.15"}) {
+		t.Fatalf("units %+v", s.Units)
+	}
+	phys := 0
+	for _, p := range s.Ports {
+		if p.Physical {
+			phys++
+		}
+	}
+	if phys != 14 {
+		t.Errorf("%d physical ports, want 14 (the management port is not on the front panel)", phys)
+	}
+	if p := port(t, s, 1053); p.Physical || p.Number != 0 || p.Name != "Management" {
+		t.Errorf("management port: %+v", p)
+	}
+	// Named as in the CLI ("1", not "1:1"); the alias "7" does not attract
+	// the neighbour of port 7.
+	p := port(t, s, 1001)
+	if p.Unit != 1 || p.Number != 1 || p.Name != "1" || !p.Up() || p.Neighbor != nil || p.Mode != "access" ||
+		p.PoE == nil || p.PoE.Status != "delivering" || p.PoE.Class != 2 || p.PoE.PowerMW != 4200 {
+		t.Errorf("port 1: %+v %+v", p, p.PoE)
+	}
+	if p := port(t, s, 1002); p.Duplex != "half" || p.PVID != 100 || !reflect.DeepEqual(p.Untagged, []int{100}) || p.PoE.PowerMW != 0 {
+		t.Errorf("port 2: %+v", p)
+	}
+	if p := port(t, s, 1007); p.Neighbor == nil || p.Neighbor.SysName != "desk-sw" {
+		t.Errorf("port 7: %+v", p.Neighbor)
+	}
+	if p := port(t, s, 1012); p.Mode != "trunk" || p.PVID != 1 || !reflect.DeepEqual(p.Untagged, []int{1}) ||
+		!reflect.DeepEqual(p.Tagged, []int{100}) || p.Neighbor == nil || p.Neighbor.ChassisID != "02:00:00:ee:00:01" {
+		t.Errorf("port 12: %+v", p)
+	}
+	for _, i := range []int{1013, 1014} { // sharing group: the member takes over the master's VLANs
+		if p := port(t, s, i); p.LAG != 1013 || p.LAGName != "LAG 13" || !reflect.DeepEqual(p.Tagged, []int{100}) || p.Speed != 10_000_000_000 {
+			t.Errorf("sharing port %d: %+v", i, p)
+		}
+	}
+	if len(s.VLANs) != 2 || s.VLANs[1] != (monitor.VLAN{ID: 100, Name: "Intern"}) {
+		t.Errorf("VLANs %+v", s.VLANs)
+	}
+	if s.PoE == nil || s.PoE.TotalW != 200 || s.PoE.UsedW != 4 {
+		t.Errorf("PoE budget %+v", s.PoE)
+	}
+	if f := collectFDB(t, "exos").FDB; !reflect.DeepEqual(f, []monitor.FDBEntry{
+		{MAC: "02:00:00:60:00:01", IfIndex: 1001}, {MAC: "02:00:00:ee:00:01", IfIndex: 1012}}) {
+		t.Errorf("FDB %+v", f)
+	}
+}
+
+func TestEXOSMatch(t *testing.T) {
+	reg := monitor.NewRegistry(All()...)
+	for _, c := range []struct{ oid, descr, want string }{
+		{"1.3.6.1.4.1.1916.2.220", "ExtremeXOS (X440G2-48p-10G4) version 33.4.1.15 by release-manager", "exos"},
+		{"1.3.6.1.4.1.1916.2.999", "Extreme Networks Switch Engine (5420F-48P-4XE) version 32.7.1.9", "exos"},
+		{"1.3.6.1.4.1.1916.2.999", "5520-24T-FabricEngine Fabric Engine (8.10.1.0)", "voss"},
+	} {
+		if d, err := reg.Detect(monitor.System{ObjectID: c.oid, Descr: c.descr}); err != nil || d.Name() != c.want {
+			t.Errorf("%s: detected %v (%v), want %s", c.descr, d, err, c.want)
+		}
+	}
+	for name, want := range map[string][2]int{"1:48": {1, 48}, "2:5": {2, 5}, "7": {1, 7}, "Management": {0, 0}, "Default": {0, 0}} {
+		if s, p := exosLocate(&monitor.Port{Name: name}); s != want[0] || p != want[1] {
+			t.Errorf("%s: slot %d port %d", name, s, p)
+		}
+	}
+}
+
 // The generic and ers5600 agents see each other: one LLDP link on the LAG of
 // gen-sw1 (ifIndex 100) and port 1/1 of the stack.
 func TestSimulatorTopology(t *testing.T) {

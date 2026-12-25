@@ -248,6 +248,21 @@ Read-only: log in and run `show` commands only.
 6. Check the audit log: `ssh.hostkey.trust`, `ssh.open` with the algorithms, `ssh.close` with
    duration and bytes; no password anywhere.
 
+## 12. Extreme EXOS (step 7.18, read-only)
+
+Needs web access (`enable web http` or `https`), SSH and a read-only SNMP community.
+
+1. Add the device as kind *Extreme EXOS* with the web login and SNMP. `snmp-test <device-id>
+   --collect --fdb`: *expect* driver `exos`, ports numbered as in `show ports`, VLANs as in
+   `show vlan`, neighbours as in `show lldp neighbors`.
+2. Open the device. *Expect:* Chalet's dashboard without a login page; look at Ports, VLAN, File
+   Management and Event Log. The browser's network tab shows only requests below `/d/{token}/`.
+3. Log out in Chalet and run `show session` on the switch: the `xml` session is gone. Open the
+   device again: logged in with a new session.
+4. Without a stored login (also over HTTPS with a pinned certificate): log in on Chalet's page.
+5. SSH console: *expect* profile `compat` with host key `ssh-rsa`; run `show switch`.
+6. Still open: a stack, a load-sharing group and a powered PoE device on the dashboard.
+
 ## After the tests
 
 - Update [compatibility.md](compatibility.md): model, firmware, transport, result, how verified.
@@ -314,3 +329,6 @@ Read-only: log in and run `show` commands only.
 | 6.1-P | "Open in EDM" for a port on the ERS 5632FD | ok after fix | 2026-11-17: nothing happened at first – the ERS names its port elements by type (`Gbic_Port_<n>` for SFP, `Fiber_Port_<n>` for XFP; `Poe_Port_`, `Rear_Port_` on other models), only copper ports are `Port_<n>` (fixed). Then ports 1/6 and 1/25 opened their dialog in one proxy session; VSP 4850GTS unchanged (port 1/6) |
 | T.1 | Network map on the test network | ok after fix | 2026-11-17, read-only: ERS 5632FD, VSP 4850GTS, VSP 8404, T1500G-8T, SG2210P, a third TP-Link, CRS310. LLDP links all right (ERS 1/23–VSP 1/45, VSP 1/13–VSP2 1/15, VSP 1/37–CRS310 sfp-sfpplus2, TP-Link LAG and 1/0/2–1/0/8). The FDB fallback first drew all three TP-Links on VSP 1/48: they learn the VSP only by its port and VLAN interface MACs, and the T1500G-8T had no table (`dot1dTpFdbTable` indexed by VLAN.MAC, Q-BRIDGE with port numbers, walk sometimes out of order). Fixed: interface MACs identify devices, a third shadow rule, VLAN.MAC index, walk retried. Now one FDB link VSP 1/48–TP-Link 1/0/1 (through an unmonitored switch, as the LLDP neighbour of that port shows) |
 | T.2 | MAC address table over EDM | ok | 2026-11-17, read-only through `getTableMibs.jsp`: ERS 5632FD answers `dot1qTpFdbTable` and `dot1dTpFdbTable` with `indexNA` (VLAN.MAC or MAC); VOSS 7.1 and 8.10 answer neither (`Oid_Conversion_Fail`) but `rcBridgeTpFdbTable` (VLAN.MAC, port = ifIndex, status 4 = self). `ifPhysAddress` works on both. The chassis ID and base MAC came as `0x…` text (fixed). Driver collect with the table over EDM: ERS 18, VSP 4850GTS 26, VSP 8404 19 entries |
+| X.1 | Extreme X440G2-48p-10G4 (EXOS 33.4.1.15): SNMP dashboard data | ok | 2026-12-25, read-only: driver `exos`, VLANs, PVID, tagging, speed, LLDP neighbour and 17 MAC addresses; one collection takes about 13 s |
+| X.2 | EXOS: Chalet through the proxy | ok after fixes | Chromium and Firefox: auto-login, logout, reopening; menus in Chromium; manual login over HTTPS with a pinned certificate. Fixed on the way: links mapped too early broke AngularJS's router and the login page; abandoned sessions used up the switch's web sessions. The CLI Terminal plugin does not work through the proxy |
+| X.3 | EXOS: SSH console | ok | profile `compat` (group14-sha256, `ssh-rsa`), stored web login, `show switch` |

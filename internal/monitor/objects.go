@@ -136,6 +136,11 @@ var Objects = map[string]string{
 	// MIKROTIK-MIB scalars (RouterOS and SwOS)
 	"mtxrSerialNumber":    "1.3.6.1.4.1.14988.1.1.7.3",
 	"mtxrFirmwareVersion": "1.3.6.1.4.1.14988.1.1.7.4",
+	// Extreme EXOS: EXTREME-SYSTEM-MIB (index slot), EXTREME-PORT-MIB (index
+	// master.member ifIndex), EXTREME-POE-MIB (index slot.port, milliwatts)
+	"extremeSlotModuleSerialNumber": "1.3.6.1.4.1.1916.1.1.2.2.1.6",
+	"extremePortLoadshare2Status":   "1.3.6.1.4.1.1916.1.4.3.1.4",
+	"extremePethPortMeasuredPower":  "1.3.6.1.4.1.1916.1.27.2.1.1.6",
 	// IP-MIB ipAddrTable: interfaces with an IP address (read by
 	// internal/switchcfg to find the management VLAN)
 	"ipAdEntIfIndex": "1.3.6.1.2.1.4.20.1.2",
