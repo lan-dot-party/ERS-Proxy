@@ -19,6 +19,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - README: the screenshots are taken in the dark theme (also the floor plan behind the map); the map
   has one image instead of a light and a dark one.
+- README: Extreme EXOS switches, with a screenshot.
 
 ## [1.2.0] - 2026-11-18
 
