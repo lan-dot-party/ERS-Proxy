@@ -13,7 +13,7 @@ then update this file, `architecture.md` and the changelog (see [CLAUDE.md](../C
 
 ## Current status
 
-_Last updated: 2026-11-18 (release 1.2.0)_
+_Last updated: 2026-12-25 (after release 1.2.0)_
 
 | Phase | State |
 |---|---|
@@ -24,12 +24,12 @@ _Last updated: 2026-11-18 (release 1.2.0)_
 | 4 – Health checks | done |
 | 5 – Auto-login (experimental) | done (mock only) |
 | 6 – Hardware and 1.0 | in progress (6.1 done except stacks and SNMPv3 authPriv, which were skipped; next 6.2) |
-| 7 – Port dashboard | done (verified on ERS 5632FD, VSP 4850GTS, T1500G-8T, SG2210P, CRS305 with SwOS, CRS310 with RouterOS; stacks pending) |
+| 7 – Port dashboard | done (verified on ERS 5632FD, VSP 4850GTS, T1500G-8T, SG2210P, CRS305 with SwOS, CRS310 with RouterOS, X440-G2 with EXOS; stacks pending) |
 | 8 – Switch configuration | in progress, in `main` since PR #6 (8.1–8.10 and 8.12 done; 8.11 partly: EDM channel verified on a VSP 8404 with VOSS 8.10.1.0 and a VSP 4850GTS with VOSS 7.1.10.0; open: SNMP channel; design in [switch-configuration.md](switch-configuration.md)) |
 | 9 – SSH console | in progress (9.1–9.3 done; 9.4: ERS 5632FD, CRS310 and VSP 4850GTS verified; VSP 8404 needs an SSH account) |
 | 10 – Network map | done (checked on the test network 2026-11-17: ERS 5632FD, two VSPs, three TP-Links, CRS310) |
 
-**Done:** 0.1–0.3, 1.1–1.5, 2.1–2.6, 3.1–3.6, 4.1–4.2, 5.1–5.2, 7.1–7.17, 8.1–8.10 and 8.12; 8.11 partly (EDM channel on a VSP 8404 and a VSP 4850GTS); 9.1–9.3; 10.1–10.6.
+**Done:** 0.1–0.3, 1.1–1.5, 2.1–2.6, 3.1–3.6, 4.1–4.2, 5.1–5.2, 7.1–7.18, 8.1–8.10 and 8.12; 8.11 partly (EDM channel on a VSP 8404 and a VSP 4850GTS); 9.1–9.3; 10.1–10.6.
 
 **Released:** 1.0.0 (2026-11-04), 1.1.0 (2026-11-07), 1.2.0 (2026-11-18: phases 9 and 10, steps
 2.6, 7.16 and 7.17, security hardening; see the changelog).
@@ -38,6 +38,12 @@ _Last updated: 2026-11-18 (release 1.2.0)_
 the maintainer (2026-11-17): a stack (numbering of units 2–8) and SNMPv3 with authPriv on a
 real switch. Still open on hardware: the SNMP channel of 8.11 (needs a write community), the
 SSH login on the VSP 8404 (needs an SSH account) and the SwOS address table (CRS305 offline).
+
+**Verified on hardware (2026-12-25, step 7.18):** Extreme X440G2-48p-10G4 with EXOS 33.4.1.15,
+read-only. New device kind and driver `exos`: Chalet through the proxy in Chromium and Firefox
+(automatic and manual login, logout, HTTP and HTTPS with a pinned certificate), SNMP dashboard,
+MAC address table, SSH console. Not seen on hardware: stacks, load-sharing groups, a powered PoE
+device.
 
 **Verified on hardware (2026-11-17):** Firefox 153 on the real ERS 5632FD (embedded EDM,
 sandbox, export window, no requests outside `/d/`); "Open in EDM" for ERS ports 1/6 (SFP) and
@@ -261,6 +267,10 @@ Never write to a device: no SNMP sets, no EDM `setVariables`.
   URLs and Web Storage property access in the shim, gzip passed through for WebFig's menu files,
   keep-alive; the user logs in to WebFig (no auto-login). *Done: verified read-only on the
   CRS310-8G+2S+ (RouterOS 7.25.1) in Chromium.*
+- **7.18 Extreme EXOS.** Device kind `exos`: Chalet embedded under `/d/{token}/` with a SOAP login
+  on the server; driver `exos` (SNMP only, it covers everything); SSH console with the web login.
+  *Done: verified read-only on an X440G2-48p-10G4 (EXOS 33.4.1.15).* Open: stacks, load sharing
+  and PoE power on hardware.
 
 ## Phase 8 – Switch configuration (planned)
 

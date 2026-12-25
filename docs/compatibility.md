@@ -89,6 +89,27 @@ one script error (`ftype`, "reading 'type'") also when opened directly. Facts se
 - **Not verified on hardware:** bonds, PoE models, several bridges, RouterOS before 7.25.
 - Configuration changes (phase 8) are not supported for RouterOS.
 
+## Extreme switches with EXOS (kind `exos`)
+
+| Model | EXOS | Transport | Status | Verified how |
+|---|---|---|---|---|
+| X440G2-48p-10G4 | 33.4.1.15 | HTTP and HTTPS (self-signed) | works (read-only) | Hardware test 2026-12-25: Chalet through the proxy in Chromium and Firefox (automatic login, logout, reopening; dashboard, ports, VLANs, file list and event log in Chromium; manual login over HTTPS with a pinned certificate); SNMP dashboard and MAC address table; SSH console |
+| other EXOS / Switch Engine switches | 30 and later | HTTP or HTTPS | expected to work | Same web interface and MIBs |
+
+- **Login:** Chalet logs in with SOAP (`/xmlservice/`) and to its file API with the password. With
+  *auto-login* the proxy does both; Chalet runs with an empty password. A user name with `<`, `>`
+  or `&`, or a password with `]]>`, cannot be sent; Chalet's login page opens then.
+- **Web sessions:** EXOS allows only a few at a time (then "No session is free") and keeps an
+  abandoned one for 15 minutes. The proxy reuses a session when the device is opened again and
+  closes it on logout, when the device is changed and when its proxy session ends.
+- **CLI terminal plugin:** Chalet's *CLI Terminal* does not work through the proxy: it needs a
+  frame inside the sandbox and a WebSocket. Use the SSH console.
+- **SNMP agent:** complete Q-BRIDGE VLANs and PVID, so no other data source is needed. The MAC
+  address table is only in `dot1dTpFdbTable`, without the VLAN.
+- **Not verified on hardware:** stacks, load-sharing groups (the dashboard adds a note), PoE power
+  with a device connected.
+- Configuration changes (phase 8) are not supported for EXOS.
+
 Other ERS families with the same EDM (Ext JS 2.2) – for example ERS 3500, 4000/4800, 5500 and
 5900 – are expected to need the same patches. Patches match file content, not paths or
 versions, so they apply wherever the affected code appears. Please report results with the
@@ -104,10 +125,11 @@ versions, so they apply wherever the affected code appears. Please report result
 | Other ERS 5600 units and firmware | as above, some with only `ssh-dss` host keys (OpenSSH needs `-oHostKeyAlgorithms=+ssh-dss`) | `legacy` | `ssh-dss` verified against a fake device only |
 | Very old ERS firmware | as above, MAC only `hmac-md5` | `legacy` | HMAC-MD5 tested against a fake device; no such switch at hand |
 | MikroTik CRS310-8G+2S+, RouterOS 7.25.1 | current algorithms | `modern` | works (2026-11-16, Chromium): negotiated `mlkem768x25519-sha256`, `rsa-sha2-256`, `aes128-gcm@openssh.com`; stored web login; `/system resource print`, `/quit` |
+| Extreme X440G2-48p-10G4, EXOS 33.4.1.15 | host key only `ssh-rsa` (SHA-1); key exchange group14, 16, 18 | `compat` | works (2026-12-25, Chromium): negotiated `diffie-hellman-group14-sha256`, `ssh-rsa`, `chacha20-poly1305@openssh.com`; stored web login; `show switch` |
 | Others | current algorithms | `modern` | – |
 
 The ERS CLI starts with a banner and "Enter Ctrl-Y to begin"; press Ctrl-Y in the console.
-VOSS uses separate SSH accounts (store an SSH login of its own); ERS and RouterOS accept the
+VOSS uses separate SSH accounts (store an SSH login of its own); ERS, RouterOS and EXOS accept the
 web login. If a device offers no algorithm ERS-Proxy supports, the console names both lists.
 
 ## Port dashboard drivers
@@ -125,6 +147,7 @@ fallback). All drivers are read-only.
 
 | `swos` | `1.3.6.1.4.1.14988.2` (MikroTik SwOS) or `sysDescr` containing `SwOS` | SNMP: IF-MIB and MIKROTIK-MIB serial/firmware; front-panel number = ifIndex. With the `swos` data source also VLANs, PVID, derived tagging, duplex and LAGs ("Trunk1"…) from SwOS's web API, served as Q-BRIDGE, EtherLike and IEEE8023-LAG objects | CRS305-1G-4S+ (SwOS 2.18) over SNMP and the SwOS data source: ports, speed, duplex, VLANs, PVID, traffic. LAG membership and the tagging of hybrid ports not yet seen on hardware |
 | `routeros` | `1.3.6.1.4.1.14988.1` (MikroTik RouterOS) or `sysDescr` starting with `RouterOS` (score 90) | SNMP: IF-MIB (64-bit counters), BRIDGE-MIB, LLDP, `dot1qPvid`, `mtxrSerialNumber`; front-panel number = position among the ethernet ports; model and RouterOS version from `sysDescr`. With the `routeros` data source also VLANs, names, tagging, duplex and bonds from the REST API | CRS310-8G+2S+ (RouterOS 7.25.1) over SNMP and the `routeros` data source: ports, speed, duplex, VLANs, PVID, tagging, LLDP, traffic. Bonds not yet seen on hardware |
+| `exos` | `sysDescr` containing `ExtremeXOS` or `Switch Engine` (score 100); other `1.3.6.1.4.1.1916.2` (score 50, never Fabric Engine/VOSS) | SNMP: IF-MIB, Q-BRIDGE, LLDP, POWER-ETHERNET and Extreme MIBs (serial per slot, load sharing, PoE power). Ports as in the CLI: `48`, on stacks `2:48`; the management port is not on the faceplate | X440G2-48p-10G4 (EXOS 33.4.1.15): ports, VLANs, PVID, tagging, LLDP neighbour and MAC addresses |
 
 Please attach `ers-proxy snmp-capture` output to a device report to get a driver verified.
 

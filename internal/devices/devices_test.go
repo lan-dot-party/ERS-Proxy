@@ -613,3 +613,23 @@ func TestImportNeverWeakensSecurity(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeEXOS(t *testing.T) {
+	d := &store.Device{Name: "x440", Kind: store.KindEXOS, URL: "HTTPS://192.0.2.50/", MonitorSource: store.MonitorSNMP,
+		MonitorDriver: store.DriverEXOS, AutoLogin: true}
+	if err := Normalize(d); err != nil || d.URL != "https://192.0.2.50" || !d.AutoLogin {
+		t.Fatalf("exos: %v %q auto-login %v", err, d.URL, d.AutoLogin)
+	}
+	if !d.Proxied() || !d.Upstream() || !d.WebApp() || !d.Rebase() || !d.EXOS() || !d.CanAutoLogin() || d.EDM() || d.Direct() || d.RouterOS() {
+		t.Fatal("kind helpers for exos")
+	}
+	for _, src := range []string{store.MonitorEDM, store.MonitorSwOS, store.MonitorRouterOS} {
+		x := &store.Device{Name: "x", Kind: store.KindEXOS, URL: "192.0.2.50", MonitorSource: src}
+		if err := Normalize(x); err == nil {
+			t.Errorf("%s source on exos accepted", src)
+		}
+	}
+	if DefaultSSHLogin(store.KindEXOS) != SSHLoginWeb || !SSHSupported(d) || SSHLegacyAllowed(d) {
+		t.Error("SSH rules for exos")
+	}
+}

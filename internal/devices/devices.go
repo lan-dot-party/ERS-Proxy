@@ -77,7 +77,7 @@ func Normalize(d *store.Device) error {
 		return err
 	}
 	switch d.Kind {
-	case store.KindERS, store.KindVSP, store.KindSwOS, store.KindRouterOS:
+	case store.KindERS, store.KindVSP, store.KindSwOS, store.KindRouterOS, store.KindEXOS:
 		u, err := normalizeBase(d.URL)
 		if err != nil {
 			return err
@@ -104,7 +104,7 @@ func Normalize(d *store.Device) error {
 		// Isolation and TLS settings only apply to proxied devices.
 		d.Isolation, d.TLSMode, d.TLSPin = store.IsolationSandbox, store.TLSAuto, ""
 	default:
-		return fieldErr("kind", "kind %q: want ers-edm, vsp-edm, edm-direct, swos, routeros or link", d.Kind)
+		return fieldErr("kind", "kind %q: want ers-edm, vsp-edm, edm-direct, swos, routeros, exos or link", d.Kind)
 	}
 	return nil
 }
@@ -155,9 +155,9 @@ func normalizeMonitoring(d *store.Device) error {
 	}
 	switch d.MonitorDriver {
 	case store.DriverAuto, store.DriverGeneric, store.DriverERS, store.DriverCisco, store.DriverTPLink, store.DriverVOSS,
-		store.DriverSwOS, store.DriverRouterOS:
+		store.DriverSwOS, store.DriverRouterOS, store.DriverEXOS:
 	default:
-		return fieldErr("monitor_driver", "monitor driver %q: want auto, generic, ers, cisco, tplink, voss, swos or routeros", d.MonitorDriver)
+		return fieldErr("monitor_driver", "monitor driver %q: want auto, generic, ers, cisco, tplink, voss, swos, routeros or exos", d.MonitorDriver)
 	}
 	if d.MonitorInterval == 0 {
 		d.MonitorInterval = DefaultMonitorInterval

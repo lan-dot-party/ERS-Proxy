@@ -59,7 +59,7 @@ Browser ──HTTPS──> reverse proxy ──HTTP──> ers-proxy :9050
 | `internal/web` (SSH console) | `ssh.go`: `SSHConsole` (session limit, pending host keys with nonces), routes `/ssh/{id}` (page with xterm.js and a per-response style nonce), `/ssh/{id}/ws` (WebSocket via `github.com/coder/websocket`: checks Origin and the CSRF token itself, resets the server's deadlines, JSON control messages and binary terminal data, idle timeout, portal session check and ping every 30 s), `/ssh/{id}/hostkey` (pin a shown key), `/admin/devices/{id}/ssh` and `…/ssh/hostkey/clear`; registered only when `Server.SSH` is set (`ssh.enabled`), inside the admin group. `static/ssh.js`, `templates/ssh.html`, `static/vendor/xterm/` (xterm.js 6.0.0 and addon-fit 0.11.0, unmodified). |
 | `internal/web` (network maps) | `maps.go`, `templates/maps.html`, `static/map.js`. For every user: `/maps` (redirects to the first map), `/maps/{id}` (page), `/maps/{id}/state.json` (nodes with status, links with ports, speed and rates; for admins also ports, hidden links and devices not on the map) and `/maps/{id}/background` (`nosniff`, `sandbox` CSP, ETag = hash prefix). Links are `topology.Build` over the snapshots of all monitored devices, limited to the devices on the map, minus the links an admin hid, plus manual links; rates come from the A port (else the B port, reversed), utilisation from the higher direction. Admin group: create, update (name, refresh, sort), delete, background upload (PNG, JPEG, GIF by `image.DecodeConfig`, at most 8 MiB and 50 megapixels; no SVG), `POST /maps/{id}/nodes` (JSON, replaces all positions), links (add manual or hidden, delete). Audit `map.*`. The workspace sidebar lists the maps (`workspaceData.Maps`); `app.js` opens them as tabs (`map-<id>`, embedded layout). `map.js` draws SVG (parallel links offset) (positions only as attributes, text only via `textContent`) and polls every `refresh` seconds. |
 | `internal/upstream` | Connection to one device: `http.Transport` with TLS profiles (`modern`, `legacy`), automatic fallback, pinning (`VerifyConnection`), tolerant status line (`fixConn`), `Probe` for confirmation and `tls-probe`. `Client.Transport` repeats reads (GET/HEAD and requests marked with `WithRetry`) up to six times (about 16 s) when the switch drops the connection quickly without an answer – its web server has only a few connection slots for all clients together. `Options.KeepAlive` (set for VOSS devices: `vsp-edm`, `edm-direct`) sends `Connection: keep-alive` instead of `close`, because VOSS resets connections it is asked to close and loses the body; connections are still not reused. `Options.Login` (set for `swos` devices with a stored login) wraps the transport in `digestTransport` (`digest.go`): it answers HTTP Digest challenges (MD5/SHA-256, `qop=auth`) and signs later requests in advance with the last nonce; a request whose signature was refused with the same nonce is not repeated (wrong login). |
-| `internal/edmproxy` | Proxy sessions (token registry, cookie jar), request/response pipeline, isolation headers, cookie shim, diagnostics per device. Serves EDM (ERS, VSP), MikroTik RouterOS's WebFig (`routeros`: the user logs in to WebFig; see below) and MikroTik SwOS (`swos`: the upstream client logs in with the stored web login; without one `/open/{id}` shows a message). |
+| `internal/edmproxy` | Proxy sessions (token registry, cookie jar), request/response pipeline, isolation headers, cookie shim, diagnostics per device. Serves EDM (ERS, VSP), MikroTik RouterOS's WebFig (`routeros`: the user logs in to WebFig; see below), Chalet of Extreme EXOS (`exos.go`, see below) and MikroTik SwOS (`swos`: the upstream client logs in with the stored web login; without one `/open/{id}` shows a message). |
 | `internal/edmproxy/patches` | Content-based patches for EDM, HTML script injection, and `Rebase` (absolute paths of web applications such as WebFig below `/d/{token}/`). |
 | `internal/health` | Periodic reachability checks; certificate change detection; framing check for link devices. |
 | `internal/mockswitch`, `tools/mockswitch` | Fake ERS web server for tests (synthetic files) and local browser tests (real webroot from outside the repository). With `Options.Data` it applies `setVariables` to its data (RowStatus create/destroy for `rcVlanTable`, errors as `snmpErrorStatus`), `SetError` injects answers, and `Options.MaxSessions` answers further logins with `503 Server Too Busy`. |
@@ -67,7 +67,7 @@ Browser ──HTTPS──> reverse proxy ──HTTP──> ers-proxy :9050
 
 ## Opening a device
 
-1. The sidebar link points to `/open/{id}` (ers-edm, vsp-edm, swos, routeros) or the device URL (link, edm-direct,
+1. The sidebar link points to `/open/{id}` (ers-edm, vsp-edm, swos, routeros, exos) or the device URL (link, edm-direct,
    `Device.Direct()`). `app.js` decides by the effective open mode (device → user →
    `ui.default_open_mode`): an iframe tab, a new browser tab, or a popup. `edm-direct` devices
    never get an iframe tab (`Device.AlwaysTab()`) (`EffectiveOpenMode` turns `embedded` into `tab`): in a frame the
@@ -136,7 +136,7 @@ go to the jar), the reason phrase helper, the export/print window stand-in, and 
 the sandbox blocks Web Storage – `localStorage`/`sessionStorage`. These keep their data in the
 proxy session (`pageStorage`, at most 64 KiB, newest snapshot wins, never sent to the switch).
 Without them VOSS's login page falls back to a `storeEDMUser` cookie, which the jar would send
-to the switch, and the switch rejects the login. For `swos` and `routeros` devices
+to the switch, and the switch rejects the login. For `swos`, `routeros` and `exos` devices
 (`Device.Rebase()`) the shim also maps absolute `XMLHttpRequest` paths (`/link.b`, `/jsproxy`)
 below `/d/{token}/`; SwOS's page loads all its data that way.
 
@@ -156,6 +156,21 @@ For it the proxy also:
 
 WebFig's login and its encrypted protocol (`POST /jsproxy`, a Curve25519 key exchange in the
 browser) pass through unchanged; there is no auto-login.
+
+Chalet, the web interface of Extreme EXOS (`exos.go`), is an AngularJS application and gets the
+same treatment, plus:
+
+- **Absolute URLs.** It requests `<protocol>://<address>/xmlservice/…` with the address from
+  `localStorage`. The proxy seeds that address, and the shim maps URLs to the device's or the
+  portal's host below `/d/{token}/`. AngularJS parses its in-page paths with the `href` of an
+  `<a>` element, so for `exos` links are mapped when they are followed, not when they are set.
+- **Login.** With auto-login the proxy opens the SOAP session and fills the page storage (user,
+  session ID, access right, an empty password), then redirects to `#/dashboard`.
+- **File API** (`/app/…`). Chalet sends its own `Authorization` header; the shim renames it to
+  `X-Ersproxy-Authorization`. If it carries the stored user with an empty password, the proxy puts
+  the stored login in (also in the JSON body of `/app/login`).
+- **Closing sessions.** EXOS has only a few web sessions. The proxy remembers the current one and
+  sends `closeSessionRequest` when the page drops it or the proxy session ends (`closeChalet`).
 
 Request and response headers of logins: the browser's `Authorization` is removed from every
 proxied request, and `WWW-Authenticate` from every response, so the browser never shows a
@@ -187,7 +202,7 @@ login dialog for a switch; logins are the proxy's job (cookie jar, stored login)
 
 Migration `00001_init.sql`: `users` (role `user`/`admin`, language, theme, default open mode),
 `sessions` (SHA-256 of the cookie, CSRF token, sliding 12 h expiry), `device_groups`,
-`devices` (kind `ers-edm`/`vsp-edm`/`edm-direct`/`swos`/`routeros`/`link` – a TEXT column, so new kinds need no migration; URL, open mode, isolation, TLS mode/pin/profile, encrypted credentials,
+`devices` (kind `ers-edm`/`vsp-edm`/`edm-direct`/`swos`/`routeros`/`exos`/`link` – a TEXT column, so new kinds need no migration; URL, open mode, isolation, TLS mode/pin/profile, encrypted credentials,
 auto-login flag, health flag, notes, sort), `audit_log`. Proxy sessions, cookie jars, health
 state and diagnostics live in memory only.
 

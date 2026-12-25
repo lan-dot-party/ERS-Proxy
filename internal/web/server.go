@@ -122,7 +122,7 @@ var funcs = template.FuncMap{
 	"hasPrefix": strings.HasPrefix,
 	"openModes": func() []string { return []string{config.OpenEmbedded, config.OpenTab, config.OpenWindow} },
 	"deviceKinds": func() []string {
-		return []string{store.KindERS, store.KindVSP, store.KindEDMDirect, store.KindSwOS, store.KindRouterOS, store.KindLink}
+		return []string{store.KindERS, store.KindVSP, store.KindEDMDirect, store.KindSwOS, store.KindRouterOS, store.KindEXOS, store.KindLink}
 	},
 	"sshSupported":    devices.SSHSupported,
 	"sshDefaultLogin": devices.DefaultSSHLogin,
@@ -131,7 +131,7 @@ var funcs = template.FuncMap{
 		return []string{store.MonitorNone, store.MonitorSNMP, store.MonitorEDM, store.MonitorSwOS, store.MonitorRouterOS}
 	},
 	"monitorDrivers": func() []string {
-		return []string{store.DriverAuto, store.DriverGeneric, store.DriverERS, store.DriverCisco, store.DriverTPLink, store.DriverVOSS, store.DriverSwOS, store.DriverRouterOS}
+		return []string{store.DriverAuto, store.DriverGeneric, store.DriverERS, store.DriverCisco, store.DriverTPLink, store.DriverVOSS, store.DriverSwOS, store.DriverRouterOS, store.DriverEXOS}
 	},
 	"snmpVersions":   func() []string { return snmp.Versions },
 	"securityLevels": func() []string { return snmp.SecurityLevels },

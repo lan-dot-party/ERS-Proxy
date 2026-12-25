@@ -7,7 +7,8 @@ writes generic.snmprec (a Q-BRIDGE switch), ers5600.snmprec (an ERS 5600
 two-unit stack with RAPID-CITY VLANs and no Q-BRIDGE), cisco.snmprec (VTP) and
 tplink.snmprec (Q-BRIDGE), voss.snmprec (VSP 4850GTS on VOSS 7.1) and
 swos.snmprec (MikroTik CRS305 on SwOS 2.18) and
-routeros.snmprec (MikroTik CRS310 on RouterOS 7.25). All values are made up;
+routeros.snmprec (MikroTik CRS310 on RouterOS 7.25) and
+exos.snmprec (Extreme X440G2 on EXOS 33.4). All values are made up;
 only the OIDs are real. The community of each agent is its file name.
 
 generic, ers5600, voss and routeros also have a local LLDP chassis ID, a base
@@ -68,6 +69,7 @@ ERS_MAC = "02:00:00:bb:00:01"
 ERS_BASE_MAC = "02:00:00:bb:00:02"
 VOSS_MAC = "02:00:00:cc:00:01"
 ROS_MAC = "02:00:00:dd:00:01"
+EXOS_MAC = "02:00:00:ff:00:01"
 CORE_MAC = "02:00:00:ee:00:01"
 
 
@@ -431,6 +433,65 @@ def routeros():
     a.write("routeros.snmprec")
 
 
+def exos():
+    """Extreme X440G2 on EXOS 33.4 as seen on real hardware, cut down to 12
+    copper and 2 SFP+ ports: sysObjectID .1916.2.220, ifIndex 1000 + port, ifName
+    "1:n" while LLDP says "n", management port 1053 outside the bridge, VLANs as
+    interfaces from 1000001, standard Q-BRIDGE VLANs, dot1dTpFdbTable only.
+    The sharing group (ports 13 and 14) follows EXTREME-PORT-MIB."""
+    a = Agent()
+    system(a, "ExtremeXOS (X440G2-12p-10G4) version 33.4.1.15 by release-manager on Sun Jun 29 09:17:15 AM UTC 2025",
+           "1.3.6.1.4.1.1916.2.220", "exos-lab")
+    a.s("1.3.6.1.4.1.1916.1.1.2.2.1.6.1", "800000-00-01 SYNTH-0004")
+    up = {1: 1000, 2: 100, 12: 1000, 13: 10000, 14: 10000}
+    aliases = {1: "7", 12: "uplink"}  # alias "7" on port 1 must not win over port 7
+    for p in range(1, 15):
+        idx = 1000 + p
+        interface(a, idx, f"1:{p}", f"X440G2-12p-10G4 Port {p}", 6, p in up, up.get(p, 0), alias=aliases.get(p, ""),
+                  admin_up=p != 11, in_octets=p * 1000000, out_octets=p * 2000000)
+        a.i(f"1.3.6.1.2.1.17.1.4.1.2.{p}", idx)
+        a.i(f"1.3.6.1.2.1.10.7.2.1.19.{idx}", (2 if p == 2 else 3) if p in up else 1)
+        a.i(f"1.3.6.1.2.1.17.7.1.4.5.1.1.{p}", 100 if p == 2 else 1, 66)
+        a.i(f"1.0.8802.1.1.2.1.3.7.1.2.{p}", 5)
+        a.s(f"1.0.8802.1.1.2.1.3.7.1.3.{p}", str(p))
+        a.s(f"1.0.8802.1.1.2.1.3.7.1.4.{p}", "")
+    interface(a, 1053, "Management", "Management Port", 6, False, 0, alias="MgmtPort")
+    a.s("1.0.8802.1.1.2.1.3.7.1.3.53", "mgmt")
+    interface(a, 1000004, "Default", "VLAN 00001 (Default)", 53, True, 0)
+    interface(a, 1000006, "Intern", "VLAN 00100 (Intern)", 53, True, 0)
+    vlans = {1: ("Default", [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
+             100: ("Intern", [2, 12, 13], [2])}
+    for vid, (name, egress, untagged) in vlans.items():
+        a.s(f"1.3.6.1.2.1.17.7.1.4.3.1.1.{vid}", name)
+        for col, ports in ((f"3.1.2.{vid}", egress), (f"3.1.4.{vid}", untagged),
+                           (f"2.1.4.0.{vid}", egress), (f"2.1.5.0.{vid}", untagged)):
+            a.x(f"1.3.6.1.2.1.17.7.1.4.{col}", bitmap([p - 1 for p in ports], 16))
+    for member in (13, 14):  # sharing group with master port 13
+        a.i(f"1.3.6.1.4.1.1916.1.4.3.1.4.1013.{1000 + member}", 1)
+    for p in range(1, 13):  # PoE: port 1 delivers 4.2 W (class 2)
+        a.i(f"1.3.6.1.2.1.105.1.1.1.3.1.{p}", 1)
+        a.i(f"1.3.6.1.2.1.105.1.1.1.6.1.{p}", 3 if p == 1 else 2)
+        a.i(f"1.3.6.1.2.1.105.1.1.1.10.1.{p}", 3 if p == 1 else 1)
+        a.i(f"1.3.6.1.4.1.1916.1.27.2.1.1.6.1.{p}", 4200 if p == 1 else 0, 66)
+    a.i("1.3.6.1.2.1.105.1.3.1.1.2.1", 200, 66)
+    a.i("1.3.6.1.2.1.105.1.3.1.1.4.1", 4, 66)
+    a.s("1.0.8802.1.1.2.1.4.1.1.7.0.7.1", "1/7")  # neighbour on port 7
+    a.s("1.0.8802.1.1.2.1.4.1.1.9.0.7.1", "desk-sw")
+    a.x("1.0.8802.1.1.2.1.4.1.1.12.0.7.1", [0x20, 0x00])
+    neighbor_id(a, "0.7.1", "02:00:00:ee:00:07", "10.0.0.7")
+    a.s("1.0.8802.1.1.2.1.4.1.1.7.0.12.1", "1/49")
+    a.s("1.0.8802.1.1.2.1.4.1.1.9.0.12.1", "core-sw")
+    a.x("1.0.8802.1.1.2.1.4.1.1.12.0.12.1", [0x28, 0x00])
+    neighbor_id(a, "0.12.1", CORE_MAC, "10.0.0.254")
+    identity(a, EXOS_MAC, EXOS_MAC)
+    for m, port, status in (("02:00:00:60:00:01", 1, 3), (CORE_MAC, 12, 3), (EXOS_MAC, 0, 4)):
+        idx = ".".join(str(b) for b in mac(m))
+        a.x(f"1.3.6.1.2.1.17.4.3.1.1.{idx}", mac(m))
+        a.i(f"1.3.6.1.2.1.17.4.3.1.2.{idx}", port)
+        a.i(f"1.3.6.1.2.1.17.4.3.1.3.{idx}", status)
+    a.write("exos.snmprec")
+
+
 def demo(source, target):
     """A copy of an agent with growing counters (snmpsim "numeric" variation),
     for demonstrations: traffic between about 1 and 80 Mbit/s per port."""
@@ -459,5 +520,6 @@ if __name__ == "__main__":
     voss()
     swos()
     routeros()
+    exos()
     demo("ers5600.snmprec", "demo-ers5600.snmprec")
     demo("generic.snmprec", "demo-generic.snmprec")

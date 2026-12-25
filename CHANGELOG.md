@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Extreme EXOS (Switch Engine): device kind `exos` shows the web interface (Chalet) through the
+  proxy, with automatic login from the stored web login; the password stays on the server. Web
+  sessions are closed at the switch on logout, because EXOS allows only a few.
+- Driver `exos` for the port dashboard over SNMP: ports named as in the CLI (`48`, on stacks
+  `2:48`), units, VLANs, PVID, LLDP neighbours, MAC addresses, load-sharing groups and PoE.
+- The SSH console uses the stored web login for EXOS devices.
+
 ### Changed
 
 - README: the screenshots are taken in the dark theme (also the floor plan behind the map); the map
