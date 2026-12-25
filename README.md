@@ -17,14 +17,16 @@ Avaya/Extreme ERS switches work in today's browsers.**
   headers case-sensitively, modern browsers report them in lower case, and every request
   fails after the login. ERS-Proxy fetches EDM from the switch, fixes the affected files on
   the fly and serves them to your browser. Nothing is changed on the switch.
-- **All devices in one place.** ERS and VSP switches and MikroTik SwOS switches open through
-  the proxy (with automatic login), MikroTik RouterOS devices show WebFig through the proxy,
-  and any other device (modern switches, firewalls, access points) is a direct link. Web
+- **All devices in one place.** ERS and VSP switches, Extreme EXOS (Switch Engine) switches and
+  MikroTik SwOS switches open through the proxy (with automatic login), MikroTik RouterOS
+  devices show WebFig through the proxy, and any other device (modern switches, firewalls, access points) is a direct link. Web
   interfaces open on the right in tabs, in a new browser tab or in a popup window; each user
   and each device can choose.
 - **Add many devices quickly.** One by one, several at once (a table form – paste rows from a
   spreadsheet, shared settings such as type, group, monitoring and credentials apply to all) or
   imported from JSON/CSV.
+
+![The web interface of an Extreme X440-G2 with EXOS, opened in a tab with automatic login](docs/images/exos.png)
 
 ### Network maps
 
@@ -41,7 +43,7 @@ edit them. Maps also open as tabs in the workspace. Details:
 Every port of every monitored switch at a glance: link, speed, duplex, VLANs, PoE, LAG, LLDP
 neighbour and traffic with history – read-only via SNMP, via the EDM interface on ERS and VSP
 switches, or via the web API of SwOS and the REST API of RouterOS. Vendors plug in as drivers
-(generic Q-BRIDGE, ERS, VSP/VOSS, Cisco, TP-Link, MikroTik SwOS and RouterOS). See
+(generic Q-BRIDGE, ERS, VSP/VOSS, Extreme EXOS, Cisco, TP-Link, MikroTik SwOS and RouterOS). See
 [docs/monitoring.md](docs/monitoring.md).
 
 ![The port dashboard: all monitored switches with their front panels](docs/images/dashboard.png)
