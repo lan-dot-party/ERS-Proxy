@@ -22,6 +22,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Container image based on Alpine 3.25 (was 3.24).
 - README: the screenshots are taken in the dark theme (also the floor plan behind the map); the map
   has one image instead of a light and a dark one.
 - README: Extreme EXOS switches, with a screenshot.
